@@ -6,7 +6,7 @@
 esptool.py write_flash 0x0 xatom-linx-2.5.3-merged.bin
 ```
 
-## 配网（BluFi）
+## 配网
 
 1. 无凭据时开机自动进入配网；已有凭据时长按按键 3 秒进入配网（播报「配网模式」）。
 2. 手机打开 Linx App，扫描到 `ESP_<12位MAC>` 设备后按 App 流程选 Wi-Fi、填密码。
