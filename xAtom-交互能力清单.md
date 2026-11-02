@@ -1,109 +1,89 @@
-# X-Atom 可定义交互能力清单
+# xAtom 交互能力清单
 
-固件层能拿到哪些输入、能驱动哪些输出的完整枚举。当前已实现的映射见 [[X-Atom-操作指南]]，本页列的是**全部可定义的输入与输出**，供交互设计时参考。
+固件可调用的全部操作（函数/动作）分类枚举。交互设计时把任意输入手势映射到这些调用项即可。当前按键映射见 [[xAtom-操作指南]]。
 
-## 一、输入源与可定义事件
+## 对话与语音
 
-### 1. 按键（GPIO5，唯一物理按键）
-
-底层 iot-button 驱动支持的全部事件类型，固件可自由映射：
-
-| 事件 | 说明 | 当前映射 |
-| --- | --- | --- |
-| 单击 | 按下即放 | 进入/结束对话 |
-| 双击 / 三击 / N 击 | 任意点击数（repeat 窗口内计数后统一下发，彼此互斥） | 双击=重启，三击=切网 |
-| 长按 N 秒 | 可注册**多个**阈值（3s/7s/10s/15s…各自独立触发） | 3s=配网，7s=关机 |
-| 按下 / 松开 | 原始 down/up 事件 | 未使用 |
-| 长按持续 | 按住期间周期性触发 | 未使用 |
-| 组合用法 | 松开时长判定、按下期间其他传感器联动 | 未实现 |
-| 开机时长按 | 初始化早期读取电平 → 恢复模式/清除凭据等 | 未实现 |
-
-### 2. 雷达 RKB1161
-
-| 输入 | 说明 | 当前用法 |
-| --- | --- | --- |
-| UART 遥测帧 | 有人/无人等状态帧，含帧级数据 | 有效非零状态 → 唤醒（1s 限频） |
-| GPIO16 数字量 | 存在检测电平 | 随快照上报，未用于交互 |
-| 版本/参数 | 固件版本、可配置参数 | 启动握手 |
-
-可扩展：按距离/强度阈值做近场唤醒、人离开自动休眠、雷达当"虚拟按键"。
-
-### 3. 加速度计 QMI8658（I2C + IRQ GPIO42）
-
-| 输入 | 说明 | 当前用法 |
-| --- | --- | --- |
-| 三轴加速度/角速度 | 周期采样快照 | 仅 `get_state` 上报 |
-| IRQ 中断脚 | 可配置 tap/step/wake 等硬件中断 | 已接线，未启用 |
-
-可定义：摇一摇（配对/刷新）、翻转静音、拍击唤醒、跌落/拿起检测、休眠姿态。
-
-### 4. 电源管理 AXP2101
-
-| 输入 | 说明 | 当前用法 |
-| --- | --- | --- |
-| 电池电量/有无 | SOC、电压 | `get_state` 上报 |
-| 充电状态 | 充电中/充满/放电 | 上报 |
-| VBUS 插拔 | USB 插入/拔出事件 | 轮询可读，未用于交互 |
-| 芯片温度 | PMIC 内部温度 | 上报 |
-| PMIC 电源键(PEK) | 硬件电源键 IRQ（若板上有引出） | 取决于硬件走线，未启用 |
-| 低电量 | 电量阈值事件 | 可定义播报/灯效，未实现 |
-
-### 5. 无线侧
-
-| 输入 | 说明 |
+| 调用 | 行为 |
 | --- | --- |
-| BLE 连接/断开 | 配网期内可感知手机靠近/离开 |
-| Wi-Fi 连接/断开/漫游 | 状态变化可做灯效/播报 |
-| 4G 注册/信号强度 | 注册成功、信号档位（需 SIM） |
+| `ToggleChatState()` | 唤醒进入对话；对话中调用则打断/结束 |
+| `StartListening()` / `StopListening()` | 强制进入 / 退出聆听 |
+| `AbortSpeaking(reason)` | 打断当前播报（按键打断、远端打断、新指令等） |
+| `ResetProtocol()` | 断开并重置协议通道（进入配网前调用） |
+| `WakeWordInvoke(word)` | 以指定唤醒词触发唤醒 |
+| `EnableWakeWordDetection(bool)` | 唤醒词检测开关 |
+| `EnableAudioTesting(bool)` | 音频自测环回 |
+| `EnableDeviceAec(bool)` / `SetAecMode(mode)` | 设备侧 AEC 开关 / 模式 |
+| `IsVoiceDetected()` | 语音活动查询 |
+| `PlaySound(OGG_*)` | 播放提示音：WIFICONFIG、SUCCESS、ACTIVATION、LOW_BATTERY、EXCLAMATION、POPUP、VIBRATION、UPGRADE、WELCOME、0–9 数字音 |
+| `Alert(status, message, emotion, sound)` | 状态显示 + 播报组合（无屏板上即纯播报） |
+| `DismissAlert()` | 清除 alert |
+| `StartNotification(url, subtitles)` / `StopNotification()` | 通知播报启停 |
 
-### 6. 麦克风链路（ES8311 + AFE）
+## 音频输入/输出通道
 
-唤醒词、VAD 语音活动、持续语音输入。可扩展自定义唤醒词、按键以外的"说话即打断"。
-
-## 二、输出通道
-
-### 1. WS2812 灯环（4 颗像素，GPIO40，RMT 驱动）
-
-每颗像素独立 24-bit RGB，固件可实现：
-
-- **逐像素颜色**：四颗分别显示不同颜色/状态
-- **全局亮度**：整体调光
-- **动态模式**：常亮、闪烁、呼吸、旋转/追逐、进度条（1–4 颗填充）、双色分区、彩虹过渡
-- **语义着色示例**：充电=呼吸绿、低电=红脉冲、配网=蓝闪、聆听=青色呼吸、说话=绿旋转、4G=品红、错误=红闪、关机=渐灭
-- 刷新率足够做平滑动画；局限是只有 4 颗像素
-
-### 2. 扬声器（ES8311 + 功放）
-
-- TTS 提示音（内置 OGG 提示音集 + 可扩展任意音频）
-- 音量调节（远程 `set_volume`）
-- 开机/配网/激活/就绪/错误等系统播报已存在
-
-### 3. 系统动作
-
-- 重启、PMIC 级断电关机（PA 关→灯灭→GPIO39 低→AXP2101 断电）
-- 网络切换（Wi-Fi ↔ 4G，持久化 `network.type` 后重启）
-- 配网模式进入/退出（BluFi 广播开关、Wi-Fi 扫描）
-
-## 三、不存在的交互硬件
-
-- 无显示屏、无触摸、无第二个按键、无独立电源键/复位键、无旋钮
-- 无震动马达、无霍尔/光线传感器、无 NFC
-- GPIO39 由原厂固件启动时拉高（角色未核实），不建议挪作交互用途
-
-## 四、交互设计参考组合
-
-| 手势 | 可定义的行为 |
+| 调用 | 行为 |
 | --- | --- |
-| 单击 | 唤醒对话 / 打断 / 静音切换 |
-| 双击 | 重启 / 确认 |
-| N 击 | 网络切换 / 模式切换 / 恢复出厂 |
-| 长按 3s | 配网 / 切换模式 |
-| 长按 7s | 关机 |
-| 长按 10s+ | 恢复出厂设置（可新增） |
-| 开机按住 | 恢复/安全模式（可新增） |
-| 摇一摇 | 唤醒 / 配网 / 刷新状态（IMU，可新增） |
-| 翻转 | 静音 / 熄灯（IMU，可新增） |
-| 雷达靠近 | 唤醒 / 亮灯 / 播报欢迎 |
-| 雷达离开 | 休眠 / 熄灯 |
-| 插电 | 播报充电 / 灯环显示电量 |
-| 低电 | 红灯脉冲 + 播报提醒 |
+| `codec->SetOutputVolume(0-100)` | 音量 |
+| `codec->EnableOutput(bool)` | 功放开关（输出静音） |
+| `codec->EnableInput(bool)` | 麦克风通道开关（采集静音） |
+| `codec->SetInputGain(float)` | 麦克风增益 |
+
+## 网络与配网
+
+| 调用 | 行为 |
+| --- | --- |
+| `EnterWifiConfigMode()` | 进入 BluFi 配网：广播开 + 播报 |
+| `Blufi::GetInstance().deinit()` | 关闭 BLE 配网资源 |
+| `QueueAction(kActionSwitchToWifi/kActionSwitchTo4g)` | 切网：写 `network.type` 后重启 |
+| `QueueAction(kActionWifiConfig)` | 队列进入配网（保留凭据） |
+| `QueueAction(kActionRescueWifi)` | 4G 救援：写 `network.type=0` + `xatom.provision` 后重启，强制 Wi-Fi 配网 |
+| `SetPowerSaveLevel(level)` | 功耗档：PERFORMANCE / BALANCED / LOW_POWER（Wi-Fi 省电 + 4G 模组 sleepmode） |
+
+## 系统
+
+| 调用 | 行为 |
+| --- | --- |
+| `Application::Reboot()` | 重启 |
+| `DoShutdown()` | 关机序列：PA 关 → 灯灭 → GPIO39 低 → AXP2101 断电 |
+| `UpgradeFirmware(url[, version])` | OTA 升级 |
+| `SetDeviceState(state)` | 状态机切换（starting / wifi_configuring / activating / idle / connecting / listening / speaking / notifying / fatal_error） |
+| `SendMcpMessage(payload)` | 向 App/服务端发 MCP 消息 |
+| `RequestActivity()` | 重置空闲/功耗计时（防休眠） |
+| `CanEnterSleepMode()` | 休眠准入查询 |
+
+## MCP 远端工具（App/服务端调用）
+
+| 工具 | 行为 |
+| --- | --- |
+| `self.reboot` | 重启 |
+| `self.xatom.shutdown` | 延迟 1s 执行关机序列 |
+| `self.xatom.switch_network` | 参数 `wifi`/`4g`，切网重启 |
+| `self.xatom.get_state` | 读电源/IMU/雷达/按键快照 JSON |
+| `self.audio_speaker.set_volume` | 音量 |
+| `self.upgrade_firmware` | OTA |
+| `self.get_device_status` | 电量/网络/固件状态 |
+| `self.get_system_info` | 内存/芯片信息 |
+| `self.assets.set_download_url` | 资源包下载地址 |
+
+## 灯环（4 像素 WS2812，`CircularStrip`）
+
+| 调用 | 行为 |
+| --- | --- |
+| `SetAllColor({r,g,b})` | 整环颜色 |
+| `SetBrightness(default, low)` | 高/低两档亮度 |
+| `Blink(color, interval_ms)` | 闪烁 |
+| `Breathe(low, high, interval_ms)` | 呼吸 |
+| 逐像素 RGB | 4 颗各自 24-bit 颜色，可组合分区/旋转/进度/追逐/彩虹等任意模式 |
+
+## 可作触发的输入事件
+
+| 源 | 可定义事件 | 状态 |
+| --- | --- | --- |
+| 按键 GPIO5 | 单击 / 双击 / N 击 / 长按任意多个阈值 / 按下 / 松开 / 持续按住 / 开机按住 | 已实现全部注册能力 |
+| 雷达 | 有人/活动遥测帧、GPIO16 电平、限频唤醒 | 唤醒已实现，其余可扩展 |
+| QMI8658 | 摇/拍/翻/跌落（IRQ 脚已接，事件未启用） | 可定义 |
+| AXP2101 | 插电/拔电、充电中/充满、低电、芯片温度、PEK 电源键 IRQ | 轮询可读，可定义播报/灯效 |
+| BLE | 手机连接/断开（配网期内） | 可定义 |
+| Wi-Fi / 4G | 连接、断开、漫游、注册、信号档 | 事件回调已存在 |
+| 麦克风 | 唤醒词、VAD 语音活动 | 已实现 |
