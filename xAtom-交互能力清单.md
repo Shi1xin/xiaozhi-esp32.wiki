@@ -169,7 +169,7 @@
 
 </details>
 
-## 状态灯（实测：4 像素在同一出光孔内，对外等效单颗 RGB 灯，`CircularStrip`）
+## 状态灯（`CircularStrip`）
 
 | 行为 | 调用 |
 | --- | --- |
