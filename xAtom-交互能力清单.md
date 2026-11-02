@@ -169,29 +169,27 @@
 
 </details>
 
-## 灯环（4 像素 WS2812，`CircularStrip`）
+## 状态灯（实测：4 像素在同一出光孔内，对外等效单颗 RGB 灯，`CircularStrip`）
 
 | 行为 | 调用 |
 | --- | --- |
-| 整环颜色 | `SetAllColor({r,g,b})` |
-| 单颗颜色 | `SetSingleColor(index, color)` |
-| 逐像素颜色数组 | `SetMultiColors(colors)` |
+| 整体颜色 | `SetAllColor({r,g,b})` |
 | 高/低两档亮度基准 | `SetBrightness(default, low)` |
 | 闪烁 | `Blink(color, interval_ms)` |
 | 呼吸 | `Breathe(low, high, interval_ms)` |
-| 旋转流水 | `Scroll(low, high, length, interval_ms)` |
 | 渐隐 | `FadeOut(interval_ms)` |
 | 状态自动灯效 | `OnStateChanged()` |
 
 <details><summary>完整定义</summary>
 
-**硬件约束**：4 颗 WS2812，RMT 10MHz 驱动，GRB 格式，每颗独立 24-bit 色。所有动画由 esp_timer 周期任务驱动；任何 `Set*Color` 调用会先停掉当前动画再写静态帧——后到的调用总是覆盖先到的
+**物理形态（实机观察）**：4 颗 WS2812 的光线从同一个小出光孔射出，位置差异不可见——旋转/追逐只能看到单点闪烁，对角双色混为一种颜色，逐像素填充表现为亮度分档。**交互设计应按"一颗 RGB 状态灯"处理，只使用颜色和节奏两个维度**。
 
-- `SetAllColor` / `SetSingleColor` / `SetMultiColors`：静态写帧，立即停动画。SetSingleColor 是逐像素任意图案的基础
+**驱动约束**：RMT 10MHz，GRB，每颗独立 24-bit 色。动画由 esp_timer 周期任务驱动；任何 `Set*Color` 调用先停动画再写静态帧——后到的调用覆盖先到的
+
+- `SetAllColor`：整环同色静态帧。`SetSingleColor`/`SetMultiColors` 可逐像素写（物理上不可分辨，仅影响混合亮度/混色，无交互价值）
 - `SetBrightness(default, low)`：两个亮度基准值（0-255 的 RGB 分量幅度），不是独立调光通道——状态自动灯效用 default 作"亮档"、low 作"暗档"组颜色。xAtom 当前 `SetBrightness(4, 2)`，即亮档 RGB 分量上限 4、暗档 2，整体很暗
 - `Blink(color, interval_ms)`：全环同色亮/灭交替，半个周期 interval_ms
 - `Breathe(low, high, interval_ms)`：RGB 从 low 逐档爬升到 high 再降回，每 interval_ms 各通道步进 1。同色不同亮度=明暗呼吸；不同色=颜色渐变。周期 ≈ 2 × 最大通道差 × interval_ms
-- `Scroll(low, high, length, interval_ms)`：length 颗 high 色块在 low 底色上循环移动，每 interval_ms 移一格。4 像素下 length=1 即单点追逐
 - `FadeOut(interval_ms)`：所有像素每周期 RGB 减半，全灭后自动停任务
 - `OnStateChanged()`：设备状态→灯效的内置映射——starting=蓝滚、配网=蓝 500ms 闪、idle=渐隐、connecting=蓝常亮、listening/自测=红档常亮、speaking/通知=绿档常亮、升级=绿 100ms 闪、激活=绿 500ms 闪。交互重新设计时这层映射可整体替换
 
