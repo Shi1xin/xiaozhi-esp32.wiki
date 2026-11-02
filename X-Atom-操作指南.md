@@ -1,5 +1,3 @@
-# X-Atom 固件操作指南
-
 ## 烧录
 
 下载 [linx-v2.5.3-xatom](https://github.com/Shi1xin/xiaozhi-esp32/releases/tag/linx-v2.5.3-xatom) 的 `xatom-linx-2.5.3-merged.bin`：
